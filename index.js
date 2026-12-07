@@ -1,18 +1,30 @@
+require('http').createServer((req,res)=>res.end('Apex live')).listen(process.env.PORT||10000);
+
 let APEX_ON = true;
 const OWNER_NUMBER = '256792852385';
 const OWNER_JID = OWNER_NUMBER + '@s.whatsapp.net';
 const pino = require('pino')
 const { default: makeWASocket, useMultiFileAuthState } = require('@whiskeysockets/baileys')
 const fs = require('fs')
-require('dotenv').config(); const {transcribeAudio}=require('./audio.js'); const {textToMaleVoice}=require('./voice.js'); async function sendVoiceReply(sock, from, text){
+require('dotenv').config();
+const {transcribeAudio}=require('./audio.js');
+const {textToMaleVoice}=require('./voice.js');
+
+const Groq = require('groq-sdk');
+const GROQ_KEY = process.env.GROQ_API_KEY || process.env.GROQ || '';
+const groq = new Groq({ apiKey: GROQ_KEY });
+console.log('GROQ_KEY loaded:', GROQ_KEY ? 'YES len='+GROQ_KEY.length : 'NO - CHECK .env');
+
+let ALLOWED_CHATS = [];
+try { ALLOWED_CHATS = JSON.parse(fs.readFileSync('allowed.json','utf8')); } catch(e){ ALLOWED_CHATS = []; }
+
+async function sendVoiceReply(sock, from, text){
   try{
     const path = await textToMaleVoice(text);
-    const fs = require('fs');
     const buf = fs.readFileSync(path);
     await sock.sendMessage(from, {audio: buf, mimetype: 'audio/mp4', ptt: true});
   }catch(e){
     console.log('VOICE ERR', e.message);
-    await sendVoiceReply(sock, from, text);
   }
 }
 
@@ -80,7 +92,6 @@ async function start() {
     }
 
     if (!APEX_ON) return
-    // ALLOWED_CHATS DISABLED
 
     if (text) {
       try {
@@ -94,10 +105,7 @@ async function start() {
 }
 start()
 
-// APEX BRAIN
 const { think } = require('./brain.js');
-const GROQ_KEY = (()=>{ try{ const fs=require('fs'); let v=process.env.GROQ_API_KEY||process.env.GROQ||''; if(!v){ for(const f of ['./.env','.env']){ try{ const t=fs.readFileSync(f,'utf8'); const m=t.match(/^(?:GROQ_API_KEY|GROQ)=\s*(.+)$/m); if(m){ v=m[1].trim(); break; } }catch(e){} } } return v; }catch(e){ return ''; } })();
-console.log('GROQ_KEY loaded:', GROQ_KEY ? 'YES len='+GROQ_KEY.length : 'NO - CHECK .env');
 async function apexReply(userId, msg){
   if(msg.startsWith('!')) return null;
   return await think(userId, msg, GROQ_KEY);
