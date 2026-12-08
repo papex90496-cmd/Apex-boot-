@@ -1,5 +1,8 @@
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
 const pino = require('pino');
+const http = require('http');
+
+http.createServer((req, res) => { res.writeHead(200); res.end('ApexBoot V4 Online'); }).listen(process.env.PORT || 3000, () => console.log('Port running'));
 
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth');
@@ -12,22 +15,34 @@ async function start() {
 
   sock.ev.on('creds.update', saveCreds);
 
-  if (!sock.authState.creds.registered) {
-    console.log('Waiting 5 sec before requesting code...');
-    await new Promise(r => setTimeout(r, 5000));
-    try {
-      const code = await sock.requestPairingCode('256792852385');
-      console.log('YOUR PAIRING CODE: ' + code + ' - Valid for 60 sec, type it NOW');
-    } catch (e) {
-      console.log('Failed to get code, retrying in 60 sec...');
-      setTimeout(start, 60000);
+  let codeTimer = null;
+
+  async function requestCode() {
+    if (sock.authState.creds.registered) {
+      if (codeTimer) clearInterval(codeTimer);
       return;
     }
+    try {
+      const code = await sock.requestPairingCode('256792852385');
+      console.log('YOUR PAIRING CODE: ' + code + ' - USE THIS ONE, FRESH FOR 60 SEC');
+    } catch (e) {
+      console.log('Failed to get code, will retry in 50 sec...');
+    }
+  }
+
+  if (!sock.authState.creds.registered) {
+    console.log('Waiting 8 sec before first code...');
+    await new Promise(r => setTimeout(r, 8000));
+    await requestCode();
+    codeTimer = setInterval(requestCode, 50000);
   }
 
   sock.ev.on('connection.update', async (u) => {
     const { connection, lastDisconnect } = u;
-    if (connection === 'open') console.log('CONNECTED! ApexBoot V4 Online');
+    if (connection === 'open') {
+      console.log('CONNECTED! ApexBoot V4 Online');
+      if (codeTimer) clearInterval(codeTimer);
+    }
     if (connection === 'close') {
       const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
       if (shouldReconnect) {
